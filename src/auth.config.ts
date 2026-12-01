@@ -3,6 +3,7 @@ import { canAccessAdmin, permissionForPath, can } from '@/lib/permissions';
 import type { Provider } from 'next-auth/providers';
 import Naver from 'next-auth/providers/naver';
 import Kakao from 'next-auth/providers/kakao';
+import { KAKAO_USERINFO_URL, kakaoAccountTokens, kakaoMemberProfile, requestKakaoProfile } from '@/lib/kakao-profile';
 
 /** .env 에 키가 채워진 소셜 로그인만 활성화합니다. */
 export const socialEnabled = {
@@ -26,6 +27,16 @@ if (socialEnabled.kakao) {
     Kakao({
       clientId: process.env.AUTH_KAKAO_ID!,
       clientSecret: process.env.AUTH_KAKAO_SECRET!,
+      // Keep the provider's default authorization scopes. Adding account_email
+      // here would break apps whose Kakao console has not approved that scope.
+      userinfo: {
+        url: KAKAO_USERINFO_URL,
+        async request({ tokens }: { tokens: { access_token?: string } }) {
+          return requestKakaoProfile(tokens.access_token);
+        },
+      },
+      profile: kakaoMemberProfile,
+      account: kakaoAccountTokens,
     })
   );
 }
@@ -55,6 +66,7 @@ export const authConfig = {
         session.user.grade = (token.grade as string) ?? 'BASIC';
         session.user.permissions = (token.permissions as string) ?? '';
         session.user.status = (token.status as string) ?? 'ACTIVE';
+        session.user.authenticatedAt = typeof token.authenticatedAt === 'number' ? token.authenticatedAt : 0;
       }
       return session;
     },

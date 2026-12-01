@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { COLLECTION_NOTICE_TEXT, MEMBER_RETENTION_NOTICE } from './privacy-collection';
 export const PRIVACY_DRAFT_KEY = 'commerce.privacy-draft.v1';
 export const PRIVACY_PUBLIC_KEY = 'commerce.privacy-published.v1';
 // Bump when the built-in /policy/privacy fallback text changes.
-export const BASE_PRIVACY_DOCUMENT_REVISION = 'built-in-2026-10-23';
+export const BASE_PRIVACY_DOCUMENT_REVISION = 'built-in-2026-12-02-v2';
 export const privacyDocumentSchema = z.object({ revision: z.string().min(1).max(80), body: z.string().min(800).max(30000), effectiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
 export type PrivacyDocument = z.infer<typeof privacyDocumentSchema>;
 export function parsePrivacyDocument(raw?: string | null): PrivacyDocument | null { try { const p = privacyDocumentSchema.safeParse(JSON.parse(raw ?? 'null')); return p.success ? p.data : null; } catch { return null; } }
@@ -15,16 +16,21 @@ export function privacyPublicationError(body: string): string | null {
 export const PRIVACY_REVIEW_DRAFT = `(주)대천우정김 개인정보처리방침
 
 1. 처리하는 개인정보와 목적
-회원관리: 로그인 아이디, 이름 또는 닉네임, 이메일, 비밀번호의 해시값, 연락처 및 동의한 소셜 프로필 정보를 회원 식별과 계정 관리에 사용합니다. 소셜 로그인 제공 항목은 동의화면에 표시된 범위에 한정합니다.
-주문·배송: 주문자와 수령인 이름, 연락처, 배송지, 선택 입력한 이메일, 상품·주문·결제 상태 및 거래 식별정보를 주문 처리, 배송, 결제 확인과 고객 응대에 사용합니다. 카드번호 전체나 카드 비밀번호를 쇼핑몰에 저장하지 않습니다.
-고객문의: 문의 내용과 답변에 필요한 연락처를 상담 및 분쟁처리에 사용합니다.
+${COLLECTION_NOTICE_TEXT}
+
+그 밖의 회원정보 및 문의
+회원정보 직접 수정: 회원이 입력한 이름 또는 닉네임과 선택 입력한 휴대전화번호를 회원정보 관리와 고객 연락에 사용합니다.
+관리자에 의한 별도 계정 발급: 로그인 아이디, 이름, 선택 등록한 이메일·연락처, 비밀번호의 해시값을 계정 발급·로그인 및 계정 관리에 사용합니다. 카카오 계정 비밀번호를 제공받는 것은 아닙니다.
+주문·결제: 상품·주문·결제 상태 및 거래 식별정보를 주문 처리, 결제 확인과 고객 응대에 사용합니다. 카드번호 전체나 카드 비밀번호를 쇼핑몰에 저장하지 않습니다.
+고객문의: 이름·연락처·문의 제목·내용은 필수, 이메일·회사명은 선택 입력으로 받아 상담 및 고객 응대에 사용합니다.
 보안·통계: 접속 IP, 접속 시각, 운영체제·브라우저·기기 정보, 쿠키, 유입 도메인·캠페인 식별정보, 주문 배송지역을 계정 보안, 장애 대응 및 자사몰 통계에 사용합니다.
 광고성 안내는 별도 선택 동의를 받은 경우에만 발송하며 동의를 거부해도 구매할 수 있습니다.
 
 2. 처리 근거와 보유기간
-회원관리 정보는 회원 탈퇴 또는 목적 달성 시 파기하되 법령상 보존이 필요한 기록은 구분하여 보관합니다.
+${MEMBER_RETENTION_NOTICE}
 계약·청약철회 및 대금결제·재화 공급 기록은 5년, 소비자 불만·분쟁 기록은 3년, 표시·광고 기록은 6개월 보관합니다.
-[확인 필요: 접속환경 기록, 상담 기록 및 쿠키별 실제 보유기간과 자동 삭제 동작을 확인해 기재]
+[확인 필요: 탈퇴 후 보존하는 거래·상담 기록의 접근 제한, 각 보관기간 만료 후 파기 절차와 실제 동작을 확인하여 기재]
+[확인 필요: 접속환경 상세기록, 최초·최근 IP 요약정보, 상담 기록 및 쿠키별 보유기간과 삭제 동작을 각각 확인. 특정 회원의 접속 시 90일 경과 상세기록을 정리하는 코드를 모든 기록의 90일 자동 삭제로 기재하지 않음]
 
 3. 개인정보 처리위탁
 서비스 제공에 필요한 업무를 위탁하는 경우 수탁자와 위탁업무를 공개하고 적정한 보호조치를 관리합니다.

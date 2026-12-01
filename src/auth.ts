@@ -3,6 +3,7 @@ import Credentials from 'next-auth/providers/credentials';
 import { PrismaAdapter } from '@auth/prisma-adapter';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
+import type { Adapter, AdapterUser } from 'next-auth/adapters';
 
 import { prisma } from '@/lib/prisma';
 import { authConfig } from '@/auth.config';
@@ -13,15 +14,40 @@ import {
   type Permission,
 } from '@/lib/permissions';
 import { clientKey, rateLimit } from '@/lib/rate-limit';
+import { readSignupConsent, clearSignupConsent } from '@/lib/signup-consent';
+import { refreshMemberSession } from '@/lib/member-session';
+import { isSocialAccountLoginAllowed } from '@/lib/social-account-link';
 
 const credentialsSchema = z.object({
   identifier: z.string().trim().min(3).max(254),
   password: z.string().min(8),
 });
 
+const consentAdapter: Adapter = {
+  ...PrismaAdapter(prisma),
+  async createUser(profile) {
+    const receipt = await readSignupConsent();
+    if (!receipt) throw new Error('회원가입 동의 정보를 확인해 주세요.');
+    return prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          name: profile.name ?? null, email: profile.email ?? null,
+          emailVerified: profile.emailVerified ?? null,
+          image: receipt.provider === 'kakao' ? null : profile.image ?? null,
+          provider: receipt.provider, point: 3000,
+          termsAgreedAt: new Date(receipt.acceptedAt), privacyAgreedAt: new Date(receipt.acceptedAt),
+          termsVersion: receipt.termsVersion, privacyVersion: receipt.privacyVersion,
+        },
+      });
+      await tx.pointLog.create({ data: { userId: user.id, amount: 3000, balance: 3000, reason: '신규 가입 축하 적립금' } });
+      return user as AdapterUser;
+    });
+  },
+};
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
-  adapter: PrismaAdapter(prisma),
+  adapter: consentAdapter,
   providers: [
     ...authConfig.providers,
     Credentials({
@@ -63,109 +89,80 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   callbacks: {
     ...authConfig.callbacks,
 
-    async jwt({ token, user, trigger }) {
-      if (user?.id) token.uid = user.id;
+    async signIn({ user, account }) {
+      if (account?.provider === 'kakao' || account?.provider === 'naver') {
+        if (!await readSignupConsent(account.provider)) return '/login?error=ConsentRequired';
+        if (!await isSocialAccountLoginAllowed(account.provider, account.providerAccountId)) return '/login?error=AccountMismatch';
+      }
+      if (user.id) {
+        const existing = await prisma.user.findUnique({ where: { id: user.id }, select: { status: true } });
+        if (existing && !['ACTIVE', 'DORMANT'].includes(existing.status)) return false;
+      }
+      return true;
+    },
 
-      // 최신 권한을 다시 읽어, 계정 차단이나 권한 회수가 바로 먹히게 합니다.
-      //
-      // 참고: 이 콜백은 Edge 미들웨어에서는 돌지 않습니다(auth.config 에 jwt 콜백이 없음).
-      // 서버 컴포넌트/서버 액션에서 auth() 를 부를 때 실행되며, RSC 에서는 쿠키를 다시
-      // 굽지 못해 checkedAt 이 보존되지 않습니다. 즉 관리자 화면 렌더마다 한 번 조회됩니다.
-      // 권한 회수는 레이아웃의 auth() 에서 걸러지므로 안전합니다.
-      const STALE_MS = 60_000;
-      const fresh =
-        typeof token.checkedAt === 'number' && Date.now() - token.checkedAt < STALE_MS;
-
-      if (token.uid && (trigger === 'signIn' || trigger === 'update' || !token.role || !fresh)) {
-        let db = null;
-        try {
-          db = await prisma.user.findUnique({
-            where: { id: token.uid as string },
-            select: {
-              role: true,
-              name: true,
-              image: true,
-              status: true,
-              point: true,
-              grade: true,
-              permissions: true,
+    async jwt({ token, user, account }) {
+      if (user?.id) {
+        const social = account?.provider === 'kakao' || account?.provider === 'naver' ? account.provider : undefined;
+        const receipt = social ? await readSignupConsent(social) : null;
+        if (social && !receipt) throw new Error('회원가입 동의 정보를 확인해 주세요.');
+        // Auth.js signIn events swallow errors and run after JWT encoding.
+        // Required writes therefore finish here, before a session can be issued.
+        await prisma.$transaction(async (tx) => {
+          await tx.user.update({
+            where: { id: user.id },
+            data: {
+              lastLoginAt: new Date(),
+              ...(social ? { provider: social } : {}),
+              ...(social === 'kakao' ? { image: null } : {}),
+              ...(receipt ? {
+                termsAgreedAt: new Date(receipt.acceptedAt), privacyAgreedAt: new Date(receipt.acceptedAt),
+                termsVersion: receipt.termsVersion, privacyVersion: receipt.privacyVersion,
+              } : {}),
             },
           });
-        } catch {
-          // DB 일시 장애로 전원이 로그아웃되면 안 됩니다.
-          // 기존 클레임을 유지하고 다음 요청에서 다시 시도합니다. (checkedAt 을 갱신하지 않음)
-          return token;
-        }
-
-        token.checkedAt = Date.now();
-
-        if (!db || db.status === 'BANNED') {
-          // 차단되었거나 삭제된 계정 — 모든 권한을 즉시 회수합니다
-          token.role = 'USER';
-          token.permissions = 'none';
-          token.status = 'BANNED';
-        } else {
-          token.role = db.role;
-          token.name = db.name;
-          token.picture = db.image;
-          token.point = db.point;
-          token.grade = db.grade;
-          token.permissions = db.permissions;
-          token.status = db.status;
-        }
+          if (social && account) {
+            // PrismaAdapter only inserts tokens on the first account link.
+            const updated = await tx.account.updateMany({
+              where: { userId: user.id, provider: social, providerAccountId: account.providerAccountId },
+              data: {
+                access_token: account.access_token, refresh_token: account.refresh_token,
+                expires_at: account.expires_at, scope: account.scope, token_type: account.token_type,
+                ...(social === 'kakao' ? { id_token: null } : {}),
+              },
+            });
+            if (updated.count !== 1) throw new Error('로그인 연결 정보를 확인하지 못했습니다.');
+          }
+          if (receipt) await tx.siteSetting.upsert({
+            where: { key: `member-consent:${user.id}` },
+            create: { key: `member-consent:${user.id}`, value: JSON.stringify(receipt) },
+            update: { value: JSON.stringify(receipt) },
+          });
+        });
+        if (social) await clearSignupConsent();
+        token.uid = user.id;
+        token.authenticatedAt = Date.now();
       }
-      return token;
+      const current = await refreshMemberSession(token, (id) => prisma.user.findUnique({
+        where: { id },
+        select: { role: true, name: true, email: true, image: true, status: true, point: true, grade: true, permissions: true, provider: true },
+      }));
+      if (current && account?.provider === 'kakao') current.picture = null;
+      return current;
     },
 
     // session 콜백은 auth.config.ts 에 정의되어 있습니다.
     // (미들웨어에서도 role 이 필요하므로 공용 설정에 둡니다)
   },
   events: {
-    /**
-     * 로그인 직후: 최근 로그인 기록 + 가입 경로 저장 + 비회원 장바구니 이관.
-     *
-     * signIn '콜백'이 아니라 '이벤트'에서 처리합니다.
-     * 콜백은 계정이 만들어지기 전에 돌아서 최초 소셜 로그인 때 update 가 실패합니다.
-     * 이벤트는 생성 이후에 돌고 user.id 가 항상 있어서, 이메일이 없는 카카오 계정도 잡힙니다.
-     */
-    async signIn({ user, account }) {
+    /** Only best-effort work belongs in Auth.js events, whose errors are swallowed. */
+    async signIn({ user }) {
       if (user?.id) {
-        await prisma.user
-          .update({
-            where: { id: user.id },
-            data: {
-              lastLoginAt: new Date(),
-              ...(account && account.provider !== 'credentials'
-                ? { provider: account.provider }
-                : {}),
-            },
-          })
-          .catch(() => null);
         const { mergeGuestCart } = await import('@/actions/cart');
         await mergeGuestCart(user.id).catch(() => null);
       }
     },
 
-    async createUser({ user }) {
-      // 소셜 가입 회원 웰컴 포인트
-      if (user.id) {
-        await prisma.$transaction([
-          prisma.user.update({
-            where: { id: user.id },
-            data: {
-              point: 3000,
-              termsAgreedAt: new Date(),
-              privacyAgreedAt: new Date(),
-              termsVersion: '2026-09-01',
-              privacyVersion: '2026-09-01',
-            },
-          }),
-          prisma.pointLog.create({
-            data: { userId: user.id, amount: 3000, balance: 3000, reason: '신규 가입 축하 적립금' },
-          }),
-        ]).catch(() => null);
-      }
-    },
   },
 });
 

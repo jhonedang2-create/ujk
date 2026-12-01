@@ -1,9 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { signIn } from 'next-auth/react';
-import { useState } from 'react';
+import { useActionState, useState } from 'react';
 import SocialSetupGuide from './SocialSetupGuide';
+import SocialConsentFields from './SocialConsentFields';
+import { startSocialSignIn } from '@/actions/social-sign-in';
+import type { SignupPolicySnapshot } from '@/lib/signup-consent-rules';
 
 /**
  * 회원가입 = 소셜 로그인.
@@ -11,11 +13,15 @@ import SocialSetupGuide from './SocialSetupGuide';
  */
 export default function RegisterForm({
   social,
+  snapshot,
 }: {
   social: { naver: boolean; kakao: boolean };
+  snapshot: SignupPolicySnapshot;
 }) {
   const hasSocial = social.naver || social.kakao;
-  const [consent, setConsent] = useState(false);
+  const [terms, setTerms] = useState(false);
+  const [privacy, setPrivacy] = useState(false);
+  const [state, formAction, pending] = useActionState(startSocialSignIn, { message: '' });
 
   if (!hasSocial) {
     return (
@@ -23,8 +29,8 @@ export default function RegisterForm({
         <SocialSetupGuide />
         <p className="mt-6 text-center text-sm text-gim-500">
           직원이신가요?{' '}
-          <Link href="/login" className="font-semibold text-sea-700 hover:underline">
-            이메일로 로그인
+          <Link href="/staff/sign-in" className="font-semibold text-sea-700 hover:underline">
+            직원 로그인
           </Link>
         </p>
       </div>
@@ -32,12 +38,15 @@ export default function RegisterForm({
   }
 
   return (
-    <div>
+    <form action={formAction} aria-busy={pending}>
+      <input type="hidden" name="callbackUrl" value="/" />
+        <SocialConsentFields snapshot={snapshot} kakao={social.kakao} naver={social.naver} terms={terms} privacy={privacy} onTermsChange={setTerms} onPrivacyChange={setPrivacy} />
+      {state.message && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{state.message}</p>}
       <div className="space-y-2.5">
         {social.kakao && (
           <button
-            disabled={!consent}
-            onClick={() => signIn('kakao', { callbackUrl: '/' })}
+            type="submit" name="provider" value="kakao"
+            disabled={!terms || !privacy || pending}
             className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-[#FEE500] py-4 text-[15px] font-bold text-[#191600] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <KakaoIcon />
@@ -46,8 +55,8 @@ export default function RegisterForm({
         )}
         {social.naver && (
           <button
-            disabled={!consent}
-            onClick={() => signIn('naver', { callbackUrl: '/' })}
+            type="submit" name="provider" value="naver"
+            disabled={!terms || !privacy || pending}
             className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-[#03C75A] py-4 text-[15px] font-bold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <NaverIcon />
@@ -75,22 +84,13 @@ export default function RegisterForm({
         ))}
       </ul>
 
-      <label className="mt-8 flex cursor-pointer items-start gap-3 rounded-xl bg-gim-50 p-4 text-[11px] leading-5 text-gim-600">
-        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 h-4 w-4 accent-sea-700" />
-        <span>
-          (필수) <Link href="/policy/terms" target="_blank" className="underline">이용약관</Link>과{' '}
-          <Link href="/policy/privacy" target="_blank" className="underline">개인정보 수집·이용</Link>에 동의합니다.
-          마케팅 수신은 마이페이지에서 별도로 선택합니다.
-        </span>
-      </label>
-
       <p className="mt-6 text-center text-sm text-gim-500">
         이미 가입하셨나요?{' '}
         <Link href="/login" className="font-semibold text-sea-700 hover:underline">
           로그인
         </Link>
       </p>
-    </div>
+    </form>
   );
 }
 
