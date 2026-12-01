@@ -68,6 +68,8 @@ export default function StaffLoginForm() {
 }
 
 function safeAdminPath(raw: string) {
+  // Legacy password members can reauthenticate for this one protected customer action.
+  if (raw === '/mypage/withdraw') return raw;
   try {
     const url = new URL(raw, 'http://local');
     return url.pathname.startsWith('/admin') ? `${url.pathname}${url.search}` : '/admin';

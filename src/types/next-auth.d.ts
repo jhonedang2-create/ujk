@@ -9,6 +9,7 @@ declare module 'next-auth' {
       grade: string;
       permissions: string;
       status: string;
+      authenticatedAt: number;
     } & DefaultSession['user'];
   }
 
@@ -26,5 +27,6 @@ declare module 'next-auth/jwt' {
     permissions?: string;
     status?: string;
     checkedAt?: number;
+    authenticatedAt?: number;
   }
 }

@@ -30,7 +30,7 @@ export async function submitInquiry(
 
   const parsed = schema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
-    return { ok: false, message: parsed.error.errors[0]?.message ?? '입력값을 확인해 주세요.' };
+    return { ok: false, message: parsed.error.issues[0]?.message ?? '입력값을 확인해 주세요.' };
   }
   const d = parsed.data;
   if (!d.agreePrivacy) {

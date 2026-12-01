@@ -12,6 +12,7 @@ const MENU: [string, string][] = [
   ['/mypage/points', '적립금 내역'],
   ['/mypage/inquiries', '문의내역'],
   ['/mypage/security', '계정 보안'],
+  ['/mypage/withdraw', '회원탈퇴'],
 ];
 
 export default async function MypageLayout({ children }: { children: React.ReactNode }) {

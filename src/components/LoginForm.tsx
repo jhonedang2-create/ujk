@@ -1,20 +1,25 @@
 'use client';
 
-import Link from 'next/link';
-import { useState } from 'react';
-import { signIn } from 'next-auth/react';
+import { useActionState, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import SocialSetupGuide from './SocialSetupGuide';
+import SocialConsentFields from './SocialConsentFields';
+import { startSocialSignIn } from '@/actions/social-sign-in';
+import type { SignupPolicySnapshot } from '@/lib/signup-consent-rules';
 
 export default function LoginForm({
   social,
+  snapshot,
 }: {
   social: { naver: boolean; kakao: boolean };
+  snapshot: SignupPolicySnapshot;
 }) {
   const sp = useSearchParams();
   const rawCallback = sp.get('callbackUrl') ?? '/';
   const callbackUrl = safePath(rawCallback);
-  const [socialConsent, setSocialConsent] = useState(false);
+  const [terms, setTerms] = useState(false);
+  const [privacy, setPrivacy] = useState(false);
+  const [state, formAction, pending] = useActionState(startSocialSignIn, { message: '' });
   const error = loginErrorMessage(sp.get('error'));
   const hasSocial = social.naver || social.kakao;
 
@@ -25,12 +30,15 @@ export default function LoginForm({
       )}
 
       {hasSocial && (
-        <>
+        <form action={formAction} aria-busy={pending}>
+          <input type="hidden" name="callbackUrl" value={callbackUrl} />
+          <SocialConsentFields snapshot={snapshot} kakao={social.kakao} naver={social.naver} terms={terms} privacy={privacy} onTermsChange={setTerms} onPrivacyChange={setPrivacy} />
+          {state.message && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{state.message}</p>}
           <div className="space-y-2.5">
             {social.kakao && (
               <button
-                disabled={!socialConsent}
-                onClick={() => signIn('kakao', { callbackUrl })}
+                type="submit" name="provider" value="kakao"
+                disabled={!terms || !privacy || pending}
                 className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-[#FEE500] py-4 text-[15px] font-bold text-[#191600] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <KakaoIcon />
@@ -39,8 +47,8 @@ export default function LoginForm({
             )}
             {social.naver && (
               <button
-                disabled={!socialConsent}
-                onClick={() => signIn('naver', { callbackUrl })}
+                type="submit" name="provider" value="naver"
+                disabled={!terms || !privacy || pending}
                 className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-[#03C75A] py-4 text-[15px] font-bold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <NaverIcon />
@@ -54,11 +62,7 @@ export default function LoginForm({
             <br />
             따로 아이디나 비밀번호를 만들지 않으셔도 됩니다.
           </p>
-          <label className="mt-4 flex cursor-pointer items-start gap-2 rounded-lg bg-gim-50 p-3 text-[11px] leading-5 text-gim-600">
-            <input type="checkbox" checked={socialConsent} onChange={(e) => setSocialConsent(e.target.checked)} className="mt-0.5 h-4 w-4 accent-sea-700" />
-            <span>(필수) <Link href="/policy/terms" target="_blank" className="underline">이용약관</Link>과 <Link href="/policy/privacy" target="_blank" className="underline">개인정보 수집·이용</Link>에 동의합니다.</span>
-          </label>
-        </>
+        </form>
       )}
 
       {!hasSocial && <SocialSetupGuide />}
@@ -82,6 +86,8 @@ function safePath(raw: string) {
 
 function loginErrorMessage(code: string | null) {
   if (!code) return '';
+  if (code === 'ConsentRequired') return '회원가입 안내를 확인하고 이용약관과 개인정보 수집·이용에 다시 동의해 주세요.';
+  if (code === 'AccountMismatch') return '현재 로그인된 회원과 같은 카카오·네이버 계정으로 다시 로그인해 주세요. 다른 계정을 쓰려면 먼저 로그아웃해 주세요.';
   if (code === 'OAuthAccountNotLinked') {
     return '이 이메일은 다른 방법으로 이미 가입되어 있습니다. 처음 가입할 때 쓰신 카카오 또는 네이버로 로그인해 주세요.';
   }

@@ -1,10 +1,13 @@
 import RegisterForm from '@/components/RegisterForm';
 import PageHero from '@/components/PageHero';
 import { socialEnabled } from '@/auth.config';
+import { getSignupPolicySnapshot } from '@/lib/signup-consent';
 
 export const metadata = { title: '회원가입' };
+export const dynamic = 'force-dynamic';
 
-export default function RegisterPage() {
+export default async function RegisterPage() {
+  const snapshot = await getSignupPolicySnapshot();
   return (
     <>
       <PageHero
@@ -13,7 +16,7 @@ export default function RegisterPage() {
         breadcrumb={[['회원가입', '/register']]}
       />
       <section className="container-x max-w-md py-16">
-        <RegisterForm social={socialEnabled} />
+        <RegisterForm social={socialEnabled} snapshot={snapshot} />
       </section>
     </>
   );

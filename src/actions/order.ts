@@ -61,7 +61,7 @@ function readAttribution(raw?: string): AttributionSnapshot | null {
 export async function createOrder(formData: FormData): Promise<CreateOrderResult> {
   const parsed = schema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) {
-    return { ok: false, message: parsed.error.errors[0]?.message ?? '입력값을 확인해 주세요.' };
+    return { ok: false, message: parsed.error.issues[0]?.message ?? '입력값을 확인해 주세요.' };
   }
   const d = parsed.data;
   if (d.method === 'BANK' && !SITE.bank.account) return { ok: false, message: '입금 계좌가 아직 등록되지 않아 주문을 접수하지 않았습니다. 고객센터로 문의해 주세요.' };
